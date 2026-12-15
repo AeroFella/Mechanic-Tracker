@@ -19,14 +19,13 @@ data "aws_ssm_parameter" "ubuntu_ami" {
   name = "/aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id"
 }
 
-#Backend EC2
-resource "aws_security_group" "backend_sg" {
+resource "aws_security_group" "app_sg" {
   name_prefix = "mechanic-tracker-"
-  description = "API port open to the internet, SSH only via EC2 Instance Connect"
+  description = "HTTP open to the internet, SSH only via EC2 Instance Connect"
 
   ingress {
-    from_port   = var.app_port
-    to_port     = var.app_port
+    from_port   = 80
+    to_port     = 80
     protocol    = "tcp"
     cidr_blocks = ["0.0.0.0/0"]
   }
@@ -46,78 +45,29 @@ resource "aws_security_group" "backend_sg" {
   }
 }
 
-resource "aws_instance" "backend" {
+resource "aws_instance" "app" {
   ami                    = data.aws_ssm_parameter.ubuntu_ami.value
   instance_type          = var.instance_type
-  vpc_security_group_ids = [aws_security_group.backend_sg.id]
+  vpc_security_group_ids = [aws_security_group.app_sg.id]
 
   user_data = templatefile("user_data.tpl", {
-    repo_url        = var.repo_url
-    git_sha         = var.git_sha
-    app_port        = var.app_port
-    allowed_origins = "http://${aws_s3_bucket_website_configuration.frontend.website_endpoint}"
+    repo_url     = var.repo_url
+    git_sha      = var.git_sha
+    frontend_url = var.frontend_url
   })
   # New commit = new user_data = new server running the new code
   user_data_replace_on_change = true
 
   tags = {
-    Name = "mechanic-tracker-backend"
+    Name = "mechanic-tracker"
   }
 }
 
-resource "aws_eip" "backend_ip" {
-  instance = aws_instance.backend.id
+resource "aws_eip" "app_ip" {
+  instance = aws_instance.app.id
   domain   = "vpc"
 }
 
-#Frontend, S3 static website
-resource "aws_s3_bucket" "frontend" {
-  bucket_prefix = "mechanic-tracker-"
-  force_destroy = true
-}
-
-resource "aws_s3_bucket_website_configuration" "frontend" {
-  bucket = aws_s3_bucket.frontend.id
-  index_document {
-    suffix = "index.html"
-  }
-  error_document {
-    key = "index.html"
-  }
-}
-
-resource "aws_s3_bucket_public_access_block" "frontend" {
-  bucket                  = aws_s3_bucket.frontend.id
-  block_public_acls       = false
-  block_public_policy     = false
-  ignore_public_acls      = false
-  restrict_public_buckets = false
-}
-
-resource "aws_s3_bucket_policy" "frontend" {
-  bucket     = aws_s3_bucket.frontend.id
-  depends_on = [aws_s3_bucket_public_access_block.frontend]
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Sid       = "PublicRead"
-      Effect    = "Allow"
-      Principal = "*"
-      Action    = "s3:GetObject"
-      Resource  = "${aws_s3_bucket.frontend.arn}/*"
-    }]
-  })
-}
-
-#Outputs
-output "api_url" {
-  value = "http://${aws_eip.backend_ip.public_ip}:${var.app_port}"
-}
-
-output "frontend_url" {
-  value = "http://${aws_s3_bucket_website_configuration.frontend.website_endpoint}"
-}
-
-output "bucket_name" {
-  value = aws_s3_bucket.frontend.id
+output "app_url" {
+  value = "http://${aws_eip.app_ip.public_ip}"
 }

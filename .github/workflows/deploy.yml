@@ -39,6 +39,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Build frontend
+        working-directory: frontend
+        env:
+          VITE_API_URL: /api
+          VITE_PRIMEUI_LICENSE: ${{ secrets.PRIMEUI_LICENSE }}
+        run: |
+          npm ci
+          npm run build
+
+      - name: Publish frontend build as a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${GITHUB_SHA::7}"
+          tar -czf frontend-dist.tar.gz -C frontend/dist .
+          gh release create "$TAG" frontend-dist.tar.gz --prerelease --target "$GITHUB_SHA" \
+            --title "Build ${GITHUB_SHA::7}" --notes "Automated frontend build" \
+            || gh release upload "$TAG" frontend-dist.tar.gz --clobber
+          echo "TF_VAR_frontend_url=https://github.com/${GITHUB_REPOSITORY}/releases/download/$TAG/frontend-dist.tar.gz" >> "$GITHUB_ENV"
+
       - uses: hashicorp/setup-terraform@v4
         with:
           terraform_wrapper: false
@@ -61,41 +85,14 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Read Terraform outputs
-        id: tf
-        run: |
-          echo "api_url=$(terraform output -raw api_url)" >> "$GITHUB_OUTPUT"
-          echo "frontend_url=$(terraform output -raw frontend_url)" >> "$GITHUB_OUTPUT"
-          echo "bucket=$(terraform output -raw bucket_name)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-
-      - name: Build frontend
-        working-directory: frontend
-        env:
-          VITE_API_URL: ${{ steps.tf.outputs.api_url }}
-          VITE_PRIMEUI_LICENSE: ${{ secrets.PRIMEUI_LICENSE }}
-        run: |
-          npm ci
-          npm run build
-
-      - name: Upload frontend to S3
-        run: aws s3 sync frontend/dist "s3://${{ steps.tf.outputs.bucket }}" --delete
-
       - name: Smoke test
-        env:
-          API_URL: ${{ steps.tf.outputs.api_url }}
-          FRONTEND_URL: ${{ steps.tf.outputs.frontend_url }}
         run: |
-          echo "Waiting for backend at $API_URL ..."
+          APP_URL=$(terraform output -raw app_url)
+          echo "Waiting for $APP_URL ..."
           for i in $(seq 1 30); do
-            if curl -sf "$API_URL/cars/" > /dev/null; then break; fi
+            if curl -sf "$APP_URL/api/cars/" > /dev/null; then break; fi
             sleep 10
           done
-          curl -sf "$API_URL/cars/" > /dev/null
-          curl -sf "$FRONTEND_URL" | grep -q 'id="app"'
-          echo "Smoke test passed"
-          echo "Frontend: $FRONTEND_URL"
-          echo "Backend:  $API_URL"
+          curl -sf "$APP_URL/api/cars/" > /dev/null
+          curl -sf "$APP_URL" | grep -q 'id="app"'
+          echo "Smoke test passed: $APP_URL"

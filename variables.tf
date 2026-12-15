@@ -8,18 +8,18 @@ variable "instance_type" {
   default = "t2.micro"
 }
 
-variable "app_port" {
-  type    = number
-  default = 8000
-}
-
 variable "repo_url" {
   type    = string
   default = "https://github.com/AeroFella/Mechanic-Tracker.git"
 }
 
-#Set by GitHub actions to the commit being deployed
+# Set by GitHub Actions: the commit being deployed
 variable "git_sha" {
   type    = string
   default = "main"
+}
+
+# Set by GitHub Actions: download link for the built frontend
+variable "frontend_url" {
+  type = string
 }
