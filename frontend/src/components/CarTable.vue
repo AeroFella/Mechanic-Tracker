@@ -44,7 +44,7 @@ async function addTask(carId) {
   })
   if (res.ok) {
     tasks.value[carId].push(await res.json())
-    newTask.value[carId] = emptyTask
+    newTask.value[carId] = emptyTask()
   }
 }
 
@@ -116,7 +116,7 @@ const prioritySeverity = (p) =>
       <div style="padding: 1rem; text-align:left">
         <h4 style="margin-top: 0">Jobs for {{ data.manufacturer }} {{ data.model }} {{ data.year }}</h4>
 
-        <!--Add Tasks-->>
+        <!--Add Tasks-->
         <div v-if="newTask[data.id]" style="display: flex; flex-direction: column; gap: 0.75rem; margin-bottom: 1.5rem">
           <div style="display: flex; gap: 0.5rem; align-items: flex-end">
             <div style="display: flex; flex-direction: column; gap: 0.25rem; flex: 1">
@@ -149,7 +149,7 @@ const prioritySeverity = (p) =>
 
         <p v-if="!tasks[data.id]?.length">No jobs yet.</p>
 
-        <!--Task List-->>
+        <!--Task List-->
         <div v-for="task in tasks[data.id]" :key="task.id" style="display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.5rem 0">
           <Checkbox :modelValue="task.completed" binary @update:modelValue="toggleTask(task)" />
           <div style="flex: 1">

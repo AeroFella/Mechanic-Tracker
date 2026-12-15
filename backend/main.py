@@ -11,15 +11,18 @@ import models, schemas
 from database import SessionLocal, engine
 from fastapi.middleware.cors import CORSMiddleware
 import logging
+import os
 logging.basicConfig(filename='server.log', encoding='utf-8', level=logging.DEBUG)
 
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI()
 
+origins = os.getenv("ALLOWED_ORIGINS", "http://localhost:5173").split(",")
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://localhost:5173"],
+    allow_origins=origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -49,7 +52,10 @@ def build_invoice_pdf(car, tasks, hourly_rate, vat, invoice):
     rows = [["Job", "Hours", "Parts(€)", "Labour(€)"]]
     for t in tasks:
         hours = t["hours"] or 0
-        rows.append([t["title"], f"{hours:g}", f"{(t['price'] or 0):.2f}", f"{hours * hourly_rate:.2f}"])
+        job = f"<b>{escape(t['title'])}</b>"
+        if t.get("description"):
+            job += f"<br/><font size=8 color='grey'>{escape(t['description'])}</font>"
+        rows.append([Paragraph(job, styles["Normal"]), f"{hours:g}", f"{(t['price'] or 0):.2f}", f"{hours * hourly_rate:.2f}"])
     jobs_table = Table(rows, colWidths=[260, 60, 80, 80])
     jobs_table.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
@@ -66,6 +72,7 @@ def build_invoice_pdf(car, tasks, hourly_rate, vat, invoice):
     ], colWidths=[400, 80])
     totals_table.setStyle(TableStyle([
         ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("VALIGN", (0, 0), (-1, -1), "TOP"),
         ("LINEABOVE", (0, -1), (-1, -1), 1, colors.black),
         ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
     ]))
@@ -190,7 +197,7 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
 @app.post("/cars/{car_id}/export")
 def export_invoice(car_id: int, rates: schemas.InvoiceRates, db: Session = Depends(get_db)):
     car = get_car_or_404(car_id, db)
-    tasks = [{"title": t.title, "price": t.price, "hours": t.hours} for t in car.tasks]
+    tasks = [{"title": t.title, "description": t.description, "price": t.price, "hours": t.hours} for t in car.tasks]
     invoice = calculate_invoice(tasks, rates.hourly_rate, rates.vat)
     pdf = build_invoice_pdf(car, tasks, rates.hourly_rate, rates.vat, invoice)
     return Response(

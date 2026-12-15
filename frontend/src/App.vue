@@ -23,12 +23,14 @@ import SidebarIcon from '@primeicons/vue/sidebar'
 
 import CarTable from './components/CarTable.vue'
 import AddCarForm from './components/AddCarForm.vue'
+import ExportInvoice from './components/ExportInvoice.vue'
 
 const view = ref('read')
 const open = ref(true)
 </script>
 
 <template>
+
   <SidebarLayout style="min-height: 100vh">
     <Sidebar id="nav" collapsible="icon" v-model:open="open" width="14rem">
       <SidebarSpacer />
@@ -62,6 +64,12 @@ const open = ref(true)
                       <span>Add Car</span>
                     </SidebarMenuButton>
                   </SidebarMenuItem>
+                  <SidebarMenuItem>
+                    <SidebarMenuButton :isActive="view === 'export'" @click="view = 'export'">
+                      <i class="pi pi-file-pdf" />
+                      <span>Export Invoice</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
                 </SidebarMenu>
               </SidebarGroupContent>
             </SidebarGroup>
@@ -75,13 +83,15 @@ const open = ref(true)
         <SidebarTrigger severity="secondary" target="nav" :text="true" size="small">
           <SidebarIcon />
         </SidebarTrigger>
-        <span style="font-weight: 500">{{ view === 'read' ? 'Cars' : 'Add Car' }}</span>
+        <span style="font-weight: 500">{{ { read: 'Cars', create: 'Add Car', export: 'Export Invoice' }[view] }}</span>
       </header>
 
       <div style="padding: 1.5rem">
         <CarTable v-if="view === 'read'" />
         <AddCarForm v-else-if="view === 'create'" @saved="view = 'read'" />
+        <ExportInvoice v-else-if="view === 'export'" />
       </div>
     </SidebarMain>
   </SidebarLayout>
+
 </template>
