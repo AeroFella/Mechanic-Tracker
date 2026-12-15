@@ -1,4 +1,5 @@
 <script setup>
+
 import { ref } from 'vue'
 import InputText from 'primevue/inputtext'
 import InputNumber from 'primevue/inputnumber'
@@ -7,7 +8,7 @@ import Button from 'primevue/button'
 import Message from 'primevue/message'
 
 const emit = defineEmits(['saved'])
-const API = 'http://localhost:8000'
+const API = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 const fuels = ['Petrol', 'Diesel', 'Hybrid', 'Electric']
 const error = ref('')
 
@@ -35,9 +36,9 @@ async function save() {
 </script>
 
 <template>
+
   <div style="display: flex; flex-direction: column; gap: 0.75rem; max-width: 420px">
     <Message v-if="error" severity="error">{{ error }}</Message>
-
     <InputText v-model="car.manufacturer" placeholder="Manufacturer *" />
     <InputText v-model="car.model" placeholder="Model *" />
     <InputText v-model="car.registration_number" placeholder="Registration *" />
@@ -45,7 +46,7 @@ async function save() {
     <InputNumber v-model="car.displacement" placeholder="Engine Displacement (L)" :minFractionDigits="1" :maxFractionDigits="1" />
     <Select v-model="car.fuel" :options="fuels" placeholder="Fuel" />
     <InputNumber v-model="car.mileage" placeholder="Mileage (km)" />
-
     <Button label="Save car" icon="pi pi-check" @click="save" />
   </div>
+
 </template>

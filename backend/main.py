@@ -1,5 +1,12 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Response
 from sqlalchemy.orm import Session
+from datetime import date
+from io import BytesIO
+from xml.sax.saxutils import escape
+from reportlab.lib.pagesizes import A4
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
 import models, schemas
 from database import SessionLocal, engine
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,6 +25,75 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+#Calculating the parts cost & hours with hourly rate and vat
+def calculate_invoice(tasks, hourly_rate, vat):
+    parts = sum(t.get("price") or 0 for t in tasks)
+    hours = sum(t.get("hours") or 0 for t in tasks)
+    labour = hours * hourly_rate
+    total = parts + labour
+    vat_amount = total * vat / 100
+    return {
+        "parts": round(parts, 2),
+        "labour": round(labour, 2),
+        "total": round(total, 2),
+        "vat_amount": round(vat_amount, 2),
+        "total+vat": round(total + vat_amount, 2),
+    }
+
+#PDF Builder
+def build_invoice_pdf(car, tasks, hourly_rate, vat, invoice):
+    buffer = BytesIO()
+    doc = SimpleDocTemplate(buffer, pagesize=A4)
+    styles = getSampleStyleSheet()
+
+    rows = [["Job", "Hours", "Parts(€)", "Labour(€)"]]
+    for t in tasks:
+        hours = t["hours"] or 0
+        rows.append([t["title"], f"{hours:g}", f"{(t['price'] or 0):.2f}", f"{hours * hourly_rate:.2f}"])
+    jobs_table = Table(rows, colWidths=[260, 60, 80, 80])
+    jobs_table.setStyle(TableStyle([
+        ("BACKGROUND", (0, 0), (-1, 0), colors.lightgrey),
+        ("GRID", (0, 0), (-1, -1), 0.5, colors.grey),
+        ("ALIGN", (1, 0), (-1, -1), "RIGHT"),
+    ]))
+
+    totals_table = Table([
+        ["Parts", f"€{invoice['parts']:.2f}"],
+        [f"Labour (€{hourly_rate:.2f}/hr)", f"€{invoice['labour']:.2f}"],
+        ["Subtotal", f"€{invoice['total']:.2f}"],
+        [f"VAT ({vat:g}%)", f"€{invoice['vat_amount']:.2f}"],
+        ["Total", f"€{invoice['total+vat']:.2f}"],
+    ], colWidths=[400, 80])
+    totals_table.setStyle(TableStyle([
+        ("ALIGN", (1, 0), (1, -1), "RIGHT"),
+        ("LINEABOVE", (0, -1), (-1, -1), 1, colors.black),
+        ("FONTNAME", (0, -1), (-1, -1), "Helvetica-Bold"),
+    ]))
+
+    details = [
+        ["Registration", car.registration_number],
+        ["Vehicle", f"{car.manufacturer} {car.model}"],
+        ["Year", car.year or "N/A"],
+        ["Fuel", car.fuel or "N/A"],
+        ["Engine", f"{car.displacement:g} L" if car.displacement else "-"],
+        ["Mileage", f"{car.mileage:,} km" if car.mileage else "-"],
+        ["Date", f"{date.today():%d/%m/%Y}"],
+    ]
+    details_table = Table(details, colWidths=[100, 380])
+    details_table.setStyle(TableStyle([("FONTNAME", (0, 0), (0, -1), "Helvetica-Bold")]))
+
+    story = [
+        Paragraph("Invoice", styles["Title"]),
+        details_table,
+        Spacer(1, 16),
+        jobs_table,
+        Spacer(1, 16),
+        totals_table,
+    ]
+    doc.build(story)
+    return buffer.getvalue()
+
+#Endpoints
 #DB session
 def get_db():
     db = SessionLocal()
@@ -26,6 +102,7 @@ def get_db():
     finally:
         db.close()
 
+#Error crash prevention
 def get_car_or_404(car_id: int, db: Session):
     car = db.query(models.Car).filter(models.Car.id == car_id).first()
     if car is None:
@@ -88,7 +165,7 @@ def read_tasks(car_id: int, db: Session = Depends(get_db)):
     get_car_or_404(car_id, db)
     return db.query(models.Task).filter(models.Task.car_id == car_id).all()
 
-#Tick box toggle 
+#Tick box toggle
 @app.patch("/tasks/{task_id}/toggle", response_model=schemas.Task)
 def toggle_task(task_id: int, db: Session = Depends(get_db)):
     task = db.query(models.Task).filter(models.Task.id == task_id).first()
@@ -108,3 +185,16 @@ def delete_task(task_id: int, db: Session = Depends(get_db)):
     db.delete(task)
     db.commit()
     return {"message": "Task deleted successfully"}
+
+#Export car and tasks/jobs as a PDF invoice
+@app.post("/cars/{car_id}/export")
+def export_invoice(car_id: int, rates: schemas.InvoiceRates, db: Session = Depends(get_db)):
+    car = get_car_or_404(car_id, db)
+    tasks = [{"title": t.title, "price": t.price, "hours": t.hours} for t in car.tasks]
+    invoice = calculate_invoice(tasks, rates.hourly_rate, rates.vat)
+    pdf = build_invoice_pdf(car, tasks, rates.hourly_rate, rates.vat, invoice)
+    return Response(
+        content=pdf,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="invoice_{car.registration_number}.pdf"'},
+    )
